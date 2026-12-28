@@ -557,81 +557,40 @@
   var CORES = ["#E94E9B","#2E5AAC","#2F7D4F","#D63A2F","#C97F16","#7B3FA0"];
   var TOTAL_MESAS = 16;
 
-  var seqPessoa = 0;
-  function pessoa(nome, itens, especial){
-    seqPessoa += 1;
-    return { id: especial ? "mesa-toda" : "p" + seqPessoa, nome: nome,
-             especial: !!especial,
-             cor: especial ? "#7B3FA0" : CORES[(seqPessoa - 1) % CORES.length],
-             itens: itens || {} };
-  }
-  function mesa(numero, desde, ultimo, pessoas, chamada){
-    return { numero: numero, desde: desde, ultimo: ultimo, pessoas: pessoas, chamada: chamada || null };
-  }
-
+  /* Dia 100% zerado para a demonstração ao vivo: nenhuma mesa ativa,
+     nenhum pedido e nenhuma venda de hoje semeados. Tudo que aparecer
+     no dia veio da nuvem (cardápio, garçom ou daqui) e soma do zero.
+     Semana e mês abaixo mantêm os números demonstrativos cheios. */
   var estado = {
     tela: "agora", filtro: "ativas", periodo: "dia",
     mesaAberta: null, comandaVista: "mesa-inteira",
     pedido: null, pagamento: "Pix",
-    mesas: [
-      mesa(2,  "17:58", "20:44", [ pessoa("Dona Cida", {"pf":1,"caip-limao":2}) ]),
-      mesa(3,  "18:42", "21:12", [ pessoa("Marina", {"chopp":2,"pastelzinho":1}),
-                                   pessoa("Rafa", {"caip-limao":1}),
-                                   pessoa("Mesa toda", {"pork-fries":1,"torresmo":1}, true) ],
-           { tipo:"Ajuda", detalhe:"Pediu ajuda pelo botão da mesa", hora:"21:13" }),
-      mesa(5,  "19:05", "21:02", [ pessoa("Júlia", {"aperol":2}),
-                                   pessoa("Pedro", {"original":3,"bolinhos":1}) ]),
-      mesa(6,  "20:51", "21:10", [ pessoa("Igor", {"corona":3}),
-                                   pessoa("Manu", {"caip-melancia":2,"bolinhos":1}) ]),
-      mesa(7,  "19:31", "20:57", [ pessoa("Sérgio", {"chopp":3,"pastelzinho":1}),
-                                   pessoa("Laura", {"caip-melancia":1,"provolone":1}),
-                                   pessoa("Roberto", {"antarctica":2}),
-                                   pessoa("Mesa toda", {"frango":1}, true) ],
-           { tipo:"Fechar a conta", detalhe:"Quer fechar e pagar no Pix", hora:"21:11" }),
-      mesa(9,  "20:02", "20:49", [ pessoa("Ana", {"caip-limao":2}),
-                                   pessoa("Bia", {"corona":2,"lula":1}) ]),
-      mesa(11, "18:15", "21:06", [ pessoa("Carlos", {"chopp":4,"calabresa":1}),
-                                   pessoa("Mesa toda", {"pastelzinho":2}, true) ]),
-      mesa(12, "20:20", "20:58", [ pessoa("Nina", {"aperol":1,"pastelzinho":1}) ]),
-      mesa(14, "19:48", "21:09", [ pessoa("Fefa", {"caip-limao":2,"chopp":2}),
-                                   pessoa("Leo", {"original":3}),
-                                   pessoa("Gabi", {"aperol":2}),
-                                   pessoa("Mesa toda", {"lula":1,"pork-fries":1,"pastelzinho":2}, true) ],
-           { tipo:"Outro assunto", detalhe:"Precisa de mais uma cadeira", hora:"21:08" }),
-      mesa(15, "20:37", "21:04", [ pessoa("Tomás", {"chopp":2,"lanche-pernil":1}) ]),
-      mesa(16, "21:03", "21:13", [ pessoa("Paula", {"chopp":1}),
-                                   pessoa("Vini", {"chopp":2,"torresmo":1}) ])
-    ],
-    fechadas: [
-      {numero:8,  nome:"Família do almoço", fechou:"15:42", minutos:118, pagamento:"Cartão", total:412, itens:14},
-      {numero:4,  nome:"Rita e Jorge",      fechou:"16:05", minutos:96,  pagamento:"Pix",    total:186, itens:7},
-      {numero:10, nome:"Turma da feira",    fechou:"16:31", minutos:104, pagamento:"Cartão", total:356, itens:12},
-      {numero:1,  nome:"Seu Orlando",       fechou:"17:12", minutos:74,  pagamento:"Dinheiro",total:129, itens:5},
-      {numero:13, nome:"Casal do PF",       fechou:"17:38", minutos:88,  pagamento:"Pix",    total:198, itens:7},
-      {numero:8,  nome:"Amigas da Bia",     fechou:"18:04", minutos:82,  pagamento:"Pix",    total:242, itens:9},
-      {numero:4,  nome:"Pessoal do samba",  fechou:"18:47", minutos:121, pagamento:"Cartão", total:324, itens:13},
-      {numero:10, nome:"Henrique",          fechou:"19:02", minutos:57,  pagamento:"Pix",    total:144, itens:5},
-      {numero:1,  nome:"Lara e Caio",       fechou:"19:26", minutos:79,  pagamento:"Cartão", total:205, itens:8},
-      {numero:13, nome:"Aniversário da Pri",fechou:"19:51", minutos:132, pagamento:"Pix",    total:468, itens:17},
-      {numero:8,  nome:"Dupla do chopp",    fechou:"20:09", minutos:68,  pagamento:"Pix",    total:158, itens:7},
-      {numero:4,  nome:"Mesa da varanda",   fechou:"20:33", minutos:101, pagamento:"Cartão", total:289, itens:11},
-      {numero:10, nome:"Irmãos Souza",      fechou:"20:52", minutos:93,  pagamento:"Pix",    total:231, itens:9},
-      {numero:1,  nome:"Fim de tarde",      fechou:"21:01", minutos:86,  pagamento:"Cartão", total:176, itens:7}
-    ]
+    mesas: [],
+    fechadas: []
   };
 
-  /* Base fictícia da noite: os dados ao vivo da nuvem somam sobre ela. */
-  var MESAS_BASE = JSON.parse(JSON.stringify(estado.mesas));
-  var FECHADAS_BASE = JSON.parse(JSON.stringify(estado.fechadas));
+  var MESAS_BASE = [];
+  var FECHADAS_BASE = [];
   var contagemNuvem = {};
+  var vendasPorHoraNuvem = {};
+  var divisaoBarDia = null;
+  var pedidosDiaConhecidos = {};
 
-  /* histórico de demonstração: qua a sáb fechados, domingo é o dia de hoje */
+  /* Histórico de demonstração da semana: os 4 dias anteriores fechados
+     e cheios, hoje zerado somando ao vivo. Os rótulos acompanham o dia
+     real da semana para não brigar com o cabeçalho. */
+  var DIAS_CURTOS = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
+  function rotuloDiaAtras(atras){
+    var d = new Date();
+    d.setDate(d.getDate() - atras);
+    return DIAS_CURTOS[d.getDay()];
+  }
   var SEMANA = [
-    {dia:"Qua", venda:8420,  atendimentos:46, itens:312},
-    {dia:"Qui", venda:10180, atendimentos:54, itens:371},
-    {dia:"Sex", venda:14960, atendimentos:72, itens:528},
-    {dia:"Sáb", venda:17420, atendimentos:81, itens:604},
-    {dia:"Dom", venda:0,     atendimentos:0,  itens:0}
+    {dia:rotuloDiaAtras(4), venda:8420,  atendimentos:46, itens:312},
+    {dia:rotuloDiaAtras(3), venda:10180, atendimentos:54, itens:371},
+    {dia:rotuloDiaAtras(2), venda:14960, atendimentos:72, itens:528},
+    {dia:rotuloDiaAtras(1), venda:17420, atendimentos:81, itens:604},
+    {dia:rotuloDiaAtras(0), venda:0,     atendimentos:0,  itens:0}
   ];
   var SEMANA_ANTERIOR = { venda:49800, atendimentos:262, itens:1830, minutos:99 };
   var DOMINGO_PASSADO = { venda:5120, atendimentos:23, itens:171, minutos:101 };
@@ -648,7 +607,7 @@
     {hora:"19h", peso:16}, {hora:"20h", peso:15}, {hora:"21h", peso:9}
   ];
   var TOP_ITENS = {
-    dia:    [["Chopp Brahma",86],["Pastelzinho do Estrago",54],["Caipirinha de limão",47],["Original",38],["Aperol Spritz",29]],
+    dia:    [],
     semana: [["Chopp Brahma",412],["Pastelzinho do Estrago",268],["Caipirinha de limão",231],["Original",186],["Aperol Spritz",164]],
     mes:    [["Chopp Brahma",1684],["Pastelzinho do Estrago",1097],["Caipirinha de limão",942],["Original",761],["Aperol Spritz",655]]
   };
@@ -707,7 +666,7 @@
     var hoje = numerosHoje();
     if (estado.periodo === "dia"){
       return { atual:{ venda:hoje.venda, atendimentos:hoje.atendimentos, itens:hoje.itens, minutos:hoje.minutos },
-               anterior:DOMINGO_PASSADO, rotAnterior:"domingo passado, mesmo horário",
+               anterior:DOMINGO_PASSADO, rotAnterior:"mesmo dia da semana passada",
                diasAbertos:1 };
     }
     if (estado.periodo === "semana"){
@@ -808,8 +767,10 @@
       kpi("roxo","Ticket médio", dinheiro(ticket),
           "por mesa atendida · " + hoje.atendimentos + " mesas hoje") +
       kpi("verde","Já fecharam", estado.fechadas.length + " mesas",
-          "rotatividade " + num2(hoje.atendimentos / TOTAL_MESAS) + "x · permanência média " +
-          Math.floor(hoje.minutos/60) + "h" + pad2(hoje.minutos%60));
+          estado.fechadas.length
+            ? "rotatividade " + num2(hoje.atendimentos / TOTAL_MESAS) + "x · permanência média " +
+              Math.floor(hoje.minutos/60) + "h" + pad2(hoje.minutos%60)
+            : "nenhuma mesa fechou ainda hoje");
 
     var sino = $("#sinoChamadas");
     sino.hidden = chamando.length === 0;
@@ -822,16 +783,22 @@
         '<button type="button" class="btn-resolver" data-resolver="' + m.numero + '">Atendi</button></div>';
     }).join("") : '<p class="vazio">Nenhuma mesa chamando agora. Casa em paz.</p>';
 
-    $("#resumoAtivas").textContent = estado.mesas.length + " mesas consumindo · " +
-      dinheiro(hoje.aberto) + " em aberto neste momento.";
+    $("#resumoAtivas").textContent = estado.mesas.length
+      ? estado.mesas.length + " mesas consumindo · " +
+        dinheiro(hoje.aberto) + " em aberto neste momento."
+      : "Nenhuma mesa ativa. O dia começa zerado.";
     $("#gradeAtivas").innerHTML = estado.mesas.slice()
       .sort(function(a,b){ return (b.chamada?1:0) - (a.chamada?1:0) || totalMesa(b) - totalMesa(a); })
       .map(cartaoMesa).join("") ||
-      '<p class="vazio">Nenhuma mesa ativa agora.</p>';
+      '<p class="vazio">Nenhuma mesa ativa agora. Assim que o cliente aproximar o celular no NFC e pedir, a mesa abre aqui.</p>';
 
-    $("#resumoFechadas").textContent = estado.fechadas.length + " mesas fecharam · " +
-      dinheiro(hoje.fechado) + " no caixa do dia. Aqui vão as 6 mais recentes.";
-    $("#listaFechadas").innerHTML = fechadasRecentes().slice(0, 6).map(linhaFechada).join("");
+    $("#resumoFechadas").textContent = estado.fechadas.length
+      ? estado.fechadas.length + " mesas fecharam · " +
+        dinheiro(hoje.fechado) + " no caixa do dia. Aqui vão as 6 mais recentes."
+      : "Nenhuma mesa fechou ainda hoje. Caixa do dia em R$ 0.";
+    $("#listaFechadas").innerHTML = estado.fechadas.length
+      ? fechadasRecentes().slice(0, 6).map(linhaFechada).join("")
+      : '<p class="vazio">Nada fechado por enquanto.</p>';
   }
   function kpi(classe, rotulo, valor, detalhe, delta){
     return '<div class="kpi ' + classe + '"><p class="rotulo">' + rotulo + "</p>" +
@@ -852,7 +819,9 @@
     if (estado.filtro === "fechadas"){
       alvo.innerHTML = '<div class="cartao" style="margin-top:0"><h3>Mesas que já fecharam hoje</h3>' +
         '<p class="nota">' + estado.fechadas.length + " fechamentos · " + dinheiro(hoje.fechado) + " no caixa.</p>" +
-        '<div class="lista-fechadas">' + fechadasRecentes().map(linhaFechada).join("") + "</div></div>";
+        (estado.fechadas.length
+          ? '<div class="lista-fechadas">' + fechadasRecentes().map(linhaFechada).join("") + "</div>"
+          : '<p class="vazio">Nenhuma mesa fechou ainda hoje.</p>') + "</div>";
       return;
     }
     var lista = estado.mesas.filter(function(m){
@@ -862,7 +831,7 @@
       ? '<div class="grade-mesas" style="margin-top:0">' + lista.map(cartaoMesa).join("") + "</div>"
       : '<p class="vazio">' + (estado.filtro === "chamando"
           ? "Nenhuma mesa chamando agora."
-          : "Nenhuma mesa ativa agora.") + "</p>";
+          : "Nenhuma mesa ativa agora. O dia está zerado: a primeira mesa abre pelo NFC do cliente ou pelo lançamento do garçom.") + "</p>";
   }
 
   /* ---------- detalhe da mesa ---------- */
@@ -1146,37 +1115,62 @@
     });
     var dados = periodoDados();
     var a = dados.atual, ant = dados.anterior;
+    var ehDia = estado.periodo === "dia";
     var ticket = a.atendimentos ? a.venda / a.atendimentos : 0;
     var ticketAnt = ant.atendimentos ? ant.venda / ant.atendimentos : 0;
     var rot = a.atendimentos / (TOTAL_MESAS * dados.diasAbertos);
     var rotAnt = ant.atendimentos / (TOTAL_MESAS * dados.diasAbertos);
-    var rotuloPeriodo = estado.periodo === "dia" ? "hoje"
+    var rotuloPeriodo = ehDia ? "hoje"
       : estado.periodo === "semana" ? "na semana" : "no mês";
+    /* Hoje comeca zerado e soma ao vivo: sem selo de -100% contra a
+       semana passada. Semana e mes mantem a comparacao demonstrativa. */
+    function delta(atual, anterior){ return ehDia ? "" : deltaHtml(atual, anterior); }
 
     $("#kpisNumeros").innerHTML =
       kpi("rosa","Vendeu " + rotuloPeriodo, dinheiro(a.venda),
-          "contra " + dinheiro(ant.venda) + " · " + dados.rotAnterior,
-          deltaHtml(a.venda, ant.venda)) +
+          ehDia && !a.venda
+            ? "ainda sem venda hoje · semana passada, neste dia, fechou " + dinheiro(ant.venda)
+            : "contra " + dinheiro(ant.venda) + " · " + dados.rotAnterior,
+          delta(a.venda, ant.venda)) +
       kpi("","Ticket médio", dinheiro(ticket),
-          "por mesa atendida · era " + dinheiro(ticketAnt),
-          deltaHtml(ticket, ticketAnt)) +
+          ehDia && !a.atendimentos
+            ? "nenhuma mesa atendida ainda · era " + dinheiro(ticketAnt)
+            : "por mesa atendida · era " + dinheiro(ticketAnt),
+          delta(ticket, ticketAnt)) +
       kpi("roxo","Mesas atendidas", a.atendimentos,
           a.itens + " itens vendidos " + rotuloPeriodo,
-          deltaHtml(a.atendimentos, ant.atendimentos)) +
+          delta(a.atendimentos, ant.atendimentos)) +
       kpi("verde","Rotatividade", num2(rot) + "x",
-          "atendimentos por mesa · permanência média " +
-          Math.floor(a.minutos/60) + "h" + pad2(a.minutos%60),
-          deltaHtml(rot, rotAnt));
+          a.minutos
+            ? "atendimentos por mesa · permanência média " +
+              Math.floor(a.minutos/60) + "h" + pad2(a.minutos%60)
+            : "nenhuma mesa fechou ainda",
+          delta(rot, rotAnt));
 
     var semana = semanaAtual();
     var graficoDias = graficoBarras(semana.map(function(d){
       return { rot:d.dia, valor:d.venda };
     }), semana.length - 1);
-    var somaPesos = PESO_HORA.reduce(function(s,h){ return s + h.peso; }, 0);
-    var baseHora = estado.periodo === "dia" ? a.venda : a.venda / dados.diasAbertos;
-    var graficoHoras = graficoBarras(PESO_HORA.map(function(h){
-      return { rot:h.hora, valor:Math.round(baseHora * h.peso / somaPesos) };
-    }), -1, "grafico-horas");
+    var graficoHoras;
+    if (ehDia){
+      /* Grafico do dia vazio ate o primeiro pedido: depois mostra a
+         venda real por hora, vinda da nuvem, sem distribuir peso. */
+      var horas = Object.keys(vendasPorHoraNuvem)
+        .map(function(h){ return Number(h); })
+        .filter(function(h){ return vendasPorHoraNuvem[h] > 0; })
+        .sort(function(x,y){ return x - y; });
+      graficoHoras = horas.length
+        ? graficoBarras(horas.map(function(h){
+            return { rot:pad2(h) + "h", valor:vendasPorHoraNuvem[h] };
+          }), horas.indexOf(new Date().getHours()), "grafico-horas")
+        : '<p class="vazio">Nenhuma venda hoje ainda. Assim que o primeiro pedido cair, o movimento aparece aqui.</p>';
+    } else {
+      var somaPesos = PESO_HORA.reduce(function(s,h){ return s + h.peso; }, 0);
+      var baseHora = a.venda / dados.diasAbertos;
+      graficoHoras = graficoBarras(PESO_HORA.map(function(h){
+        return { rot:h.hora, valor:Math.round(baseHora * h.peso / somaPesos) };
+      }), -1, "grafico-horas");
+    }
     var mapaTop = {};
     TOP_ITENS[estado.periodo].forEach(function(item){ mapaTop[item[0]] = item[1]; });
     Object.keys(contagemNuvem).forEach(function(nome){
@@ -1184,8 +1178,10 @@
     });
     var top = Object.keys(mapaTop).map(function(nome){ return [nome, mapaTop[nome]]; })
       .sort(function(a,b){ return b[1] - a[1]; }).slice(0, 5);
-    var maxTop = top[0][1];
-    var barPct = DIVISAO_BAR[estado.periodo];
+    var maxTop = top.length ? top[0][1] : 1;
+    var barPct = ehDia
+      ? (divisaoBarDia === null ? DIVISAO_BAR.dia : divisaoBarDia)
+      : DIVISAO_BAR[estado.periodo];
 
     var blocoPrincipal, blocoSecundario;
     if (estado.periodo === "mes"){
@@ -1194,41 +1190,53 @@
         graficoBarras(dados.semanas.map(function(w){ return { rot:w.rot.replace("Semana ","Sem. "), valor:w.venda }; }),
           dados.semanas.length - 1) + "</div>";
       blocoSecundario = '<div class="cartao"><h3>Quais dias puxam a casa</h3>' +
-        '<p class="nota">Venda da semana atual por dia. Sábado manda, domingo segura o almoço.</p>' +
+        '<p class="nota">Venda da semana por dia. Os dias fechados vêm cheios, hoje parte do zero.</p>' +
         graficoDias + "</div>";
     } else if (estado.periodo === "semana"){
       blocoPrincipal = '<div class="cartao"><h3>Venda por dia da semana</h3>' +
-        '<p class="nota">De quarta a domingo, do jeito que a casa abre. Hoje ainda está rodando.</p>' +
+        '<p class="nota">Dias anteriores fechados e cheios. Hoje começa zerado e soma ao vivo na última barra.</p>' +
         graficoDias + "</div>";
       blocoSecundario = '<div class="cartao"><h3>Movimento por hora</h3>' +
         '<p class="nota">Média de venda por hora nos dias abertos da semana.</p>' +
         graficoHoras + "</div>";
     } else {
       blocoPrincipal = '<div class="cartao"><h3>Movimento de hoje por hora</h3>' +
-        '<p class="nota">O pico das 19h é quando a casa enche de verdade.</p>' +
+        '<p class="nota">' + (a.venda
+          ? "Venda de hoje, hora a hora, somando ao vivo."
+          : "O dia começa zerado. O primeiro pedido acende este gráfico.") + "</p>" +
         graficoHoras + "</div>";
       blocoSecundario = '<div class="cartao"><h3>Hoje dentro da semana</h3>' +
-        '<p class="nota">Venda por dia, de quarta até agora.</p>' +
+        '<p class="nota">Venda por dia nesta semana. A barra de hoje parte do zero.</p>' +
         graficoDias + "</div>";
     }
 
-    $("#graficosNumeros").innerHTML = blocoPrincipal + blocoSecundario +
-      '<div class="cartao"><h3>Itens mais pedidos ' + rotuloPeriodo + "</h3>" +
-      '<p class="nota">O que não pode faltar na compra da semana.</p>' +
-      '<div class="ranking">' + top.map(function(item, i){
-        return '<div class="item"><span class="pos">' + (i + 1) + "</span>" +
-          '<span><span class="nome">' + esc(item[0]) + '</span>' +
-          '<span class="trilho" style="display:block"><span class="preenche" style="display:block;width:' +
-          Math.round(item[1] / maxTop * 100) + '%"></span></span></span>' +
-          '<span class="qtd">' + item[1].toLocaleString("pt-BR") + "<small>pedidos</small></span></div>";
-      }).join("") + "</div></div>" +
-      '<div class="cartao"><h3>Bar contra cozinha</h3>' +
+    var blocoTop = '<div class="cartao"><h3>Itens mais pedidos ' + rotuloPeriodo + "</h3>" +
+      '<p class="nota">' + (ehDia && !top.length
+        ? "Nenhum pedido hoje ainda."
+        : "O que não pode faltar na compra da semana.") + "</p>" +
+      (top.length
+        ? '<div class="ranking">' + top.map(function(item, i){
+            return '<div class="item"><span class="pos">' + (i + 1) + "</span>" +
+              '<span><span class="nome">' + esc(item[0]) + '</span>' +
+              '<span class="trilho" style="display:block"><span class="preenche" style="display:block;width:' +
+              Math.round(item[1] / maxTop * 100) + '%"></span></span></span>' +
+              '<span class="qtd">' + item[1].toLocaleString("pt-BR") + "<small>pedidos</small></span></div>";
+          }).join("") + "</div>"
+        : '<p class="vazio">Assim que o primeiro item for pedido, ele entra no ranking aqui.</p>') +
+      "</div>";
+
+    var blocoDivisao = '<div class="cartao"><h3>Bar contra cozinha</h3>' +
       '<p class="nota">De onde vem a venda ' + rotuloPeriodo + ".</p>" +
-      '<div class="divisao"><div class="parte bar" style="width:' + barPct + '%">Bar ' + barPct + "%</div>" +
-      '<div class="parte cozinha" style="width:' + (100 - barPct) + '%">Cozinha ' + (100 - barPct) + "%</div></div>" +
-      '<div class="legenda"><span><i style="background:var(--azul)"></i>Bar · ' +
-      dinheiro(a.venda * barPct / 100) + '</span><span><i style="background:var(--rosa)"></i>Cozinha · ' +
-      dinheiro(a.venda * (100 - barPct) / 100) + "</span></div></div>";
+      (a.venda
+        ? '<div class="divisao"><div class="parte bar" style="width:' + barPct + '%">Bar ' + barPct + "%</div>" +
+          '<div class="parte cozinha" style="width:' + (100 - barPct) + '%">Cozinha ' + (100 - barPct) + "%</div></div>" +
+          '<div class="legenda"><span><i style="background:var(--azul)"></i>Bar · ' +
+          dinheiro(a.venda * barPct / 100) + '</span><span><i style="background:var(--rosa)"></i>Cozinha · ' +
+          dinheiro(a.venda * (100 - barPct) / 100) + "</span></div>"
+        : '<p class="vazio">Sem venda hoje ainda: bar e cozinha em R$ 0.</p>') +
+      "</div>";
+
+    $("#graficosNumeros").innerHTML = blocoPrincipal + blocoSecundario + blocoTop + blocoDivisao;
   }
 
 
@@ -1346,14 +1354,15 @@
     });
   }
 
-  /* Funde a nuvem sobre a noite fictícia: pessoa e pedido reais entram
+  /* Funde a nuvem sobre o dia zerado: pessoa e pedido reais entram
      na mesa certa, chamada real manda na mesa, mesa desativada sai do
-     salão e fechada real entra no caixa. */
+     salão e fechada real entra no caixa. Nada semeado soma no dia. */
   function aplicarNuvem(dados, avisar){
     dados = normalizarDados(dados);
     var mesas = JSON.parse(JSON.stringify(MESAS_BASE));
     var fechadas = JSON.parse(JSON.stringify(FECHADAS_BASE));
     contagemNuvem = {};
+    vendasPorHoraNuvem = {};
     var pedidosAgora = {};
     var chamadasAgora = {};
 
@@ -1372,6 +1381,11 @@
       if (!numero) return;
       var nome = Array.isArray(f.pessoas) ? f.pessoas.join(", ")
         : (typeof f.pessoas === "string" ? f.pessoas : "");
+      var horaFechada = parseInt(fmtHora(f.hora), 10);
+      if (!isNaN(horaFechada) && typeof f.total === "number"){
+        vendasPorHoraNuvem[horaFechada] =
+          (vendasPorHoraNuvem[horaFechada] || 0) + f.total;
+      }
       fechadas.push({
         numero:numero, nome:nome || "Mesa " + pad2(numero),
         fechou:fmtHora(f.hora) || "--:--",
@@ -1455,7 +1469,18 @@
           var qtd = typeof pedido.qtd === "number" && pedido.qtd > 0 ? pedido.qtd : 1;
           dono.itens[itemId] = (dono.itens[itemId] || 0) + qtd;
           var nomeItem = pedido.nomeItem || porId[itemId].nome;
-          contagemNuvem[nomeItem] = (contagemNuvem[nomeItem] || 0) + qtd;
+          var precoPedido = typeof pedido.preco === "number" ? pedido.preco : porId[itemId].preco;
+          var horaPedido = parseInt(fmtHora(pedido.hora), 10);
+          if (!isNaN(horaPedido)){
+            vendasPorHoraNuvem[horaPedido] =
+              (vendasPorHoraNuvem[horaPedido] || 0) + precoPedido * qtd;
+          }
+          if (pedido.id){
+            pedidosDiaConhecidos[pedido.id] = {
+              nome:nomeItem, qtd:qtd, preco:precoPedido,
+              estacao:pedido.estacao || porId[itemId].estacao
+            };
+          }
           m.ultimo = fmtHora(pedido.hora) || m.ultimo;
           m.ultimoNome = nomeItem;
           if (pedido.id) pedidosAgora[pedido.id] = { mesa:numero, nome:nomeItem, qtd:qtd };
@@ -1470,6 +1495,21 @@
         m.chamada = null;
       }
     });
+
+    if (!fechadas.length && !Object.keys(pedidosAgora).length){
+      pedidosDiaConhecidos = {};
+    }
+    var valorBarDia = 0, valorCozinhaDia = 0;
+    Object.keys(pedidosDiaConhecidos).forEach(function(id){
+      var conhecido = pedidosDiaConhecidos[id];
+      contagemNuvem[conhecido.nome] =
+        (contagemNuvem[conhecido.nome] || 0) + conhecido.qtd;
+      if (conhecido.estacao === "cozinha") valorCozinhaDia += conhecido.preco * conhecido.qtd;
+      else valorBarDia += conhecido.preco * conhecido.qtd;
+    });
+    divisaoBarDia = (valorBarDia + valorCozinhaDia)
+      ? Math.round(valorBarDia / (valorBarDia + valorCozinhaDia) * 100)
+      : null;
 
     estado.mesas = mesas;
     estado.fechadas = fechadas;
@@ -1542,12 +1582,16 @@
       gravarNuvem(function(dados){
         dados.mesas = {};
         dados.fechadas = [];
-        dados.vendasHojeBase = VENDA_BASE;
+        dados.vendasHojeBase = 0;
       }).then(function(){
+        pedidosDiaConhecidos = {};
+        contagemNuvem = {};
+        vendasPorHoraNuvem = {};
+        divisaoBarDia = null;
         estado.mesaAberta = null;
         pintarTudo();
         irPara("agora");
-        toast("Demonstração reiniciada.");
+        toast("Demonstração reiniciada: dia zerado, semana e mês demonstrativos.");
       }).catch(erroNuvem);
     });
   }
@@ -1620,8 +1664,12 @@
     if (e.key === "Escape"){ fecharPedido(); fecharFechamento(); }
   });
 
-  $("#relogio").textContent = "Domingo · 21h14";
-  $("#dataHoje").textContent = "Casa aberta até 22h";
+  var agora = new Date();
+  var diaSemana = agora.toLocaleDateString("pt-BR", { weekday:"long" });
+  $("#relogio").textContent =
+    diaSemana.charAt(0).toUpperCase() + diaSemana.slice(1) +
+    " · " + pad2(agora.getHours()) + "h" + pad2(agora.getMinutes());
+  $("#dataHoje").textContent = "Casa aberta · dia começando do zero";
   pintarTudo();
   iniciarNuvem();
 })();
