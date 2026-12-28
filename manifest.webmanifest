@@ -1,0 +1,46 @@
+{
+  "background_color": "#F7F0E6",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "description": "Mesas, comandas e os números da casa na mão do gerente do Es.trago Bar.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "icon-maskable-512.png",
+      "type": "image/png"
+    }
+  ],
+  "id": ".",
+  "lang": "pt-BR",
+  "name": "Es.trago Bar · Gerente",
+  "orientation": "portrait",
+  "scope": ".",
+  "screenshots": [
+    {
+      "form_factor": "wide",
+      "label": "Es.trago Bar Gerente: mesas, comandas e os números da casa",
+      "sizes": "1200x630",
+      "src": "og-image.png",
+      "type": "image/png"
+    }
+  ],
+  "short_name": "Es.trago Gerente",
+  "start_url": ".",
+  "theme_color": "#E94E9B"
+}
