@@ -391,13 +391,25 @@
     max-width:calc(100vw - 32px);text-align:center;box-shadow:4px 4px 0 rgba(46,33,24,.35);
   }
   .toast.mostra{opacity:1;transform:translate(-50%,0)}
+  .ao-vivo{
+    display:inline-flex;align-items:center;gap:6px;font-size:.74rem;font-weight:800;
+    letter-spacing:.06em;text-transform:uppercase;color:var(--verde);margin-top:2px;
+  }
+  .ao-vivo i{width:9px;height:9px;border-radius:50%;background:var(--verde);border:1.5px solid var(--tinta);flex:none}
+  .ao-vivo.sem-rede{color:var(--vermelho)}
+  .ao-vivo.sem-rede i{background:var(--vermelho)}
+  .btn-reiniciar{
+    background:none;border:0;color:var(--tinta-suave);font-weight:700;font-size:.8rem;
+    text-decoration:underline;text-underline-offset:3px;padding:10px 14px;min-height:44px;
+  }
+  .btn-reiniciar.confirmando{color:var(--vermelho)}
   footer{margin-top:34px;text-align:center;color:var(--tinta-suave);font-size:.85rem;font-weight:600}
   footer .assinatura-rodape{font-family:"Titan One",system-ui,sans-serif;color:var(--rosa);font-size:1.05rem}
   @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
-<div class="demo-faixa">Demonstração · números fictícios</div>
+<div class="demo-faixa">Demonstração ao vivo · preços fictícios</div>
 <div class="wrap">
   <header class="topo">
     <p class="assinatura">ESTRAGO <span class="estrela">*</span> BAR <span class="estrela">*</span></p>
@@ -406,7 +418,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M6.5 10.5 12 16l5.5-5.5M4 20h16"/></svg>
       Instalar app
     </button>
-    <p class="quando"><strong id="relogio">Hoje</strong><span id="dataHoje">Casa aberta</span></p>
+    <p class="quando"><strong id="relogio">Hoje</strong><span id="dataHoje">Casa aberta</span><br><span class="ao-vivo sem-rede" id="statusVivo"><i aria-hidden="true"></i><span id="statusVivoTexto">Conectando</span></span></p>
   </header>
   <div class="xadrez" aria-hidden="true"></div>
 
@@ -488,6 +500,7 @@
   <footer>
     <p class="assinatura-rodape">ESTRAGO * BAR *</p>
     <p>Rua Sousa Lima, 151 · Barra Funda, São Paulo</p>
+    <p><button type="button" class="btn-reiniciar" id="btnReiniciar">Reiniciar demonstração</button></p>
   </footer>
 </div>
 
@@ -607,6 +620,11 @@
     ]
   };
 
+  /* Base fictícia da noite: os dados ao vivo da nuvem somam sobre ela. */
+  var MESAS_BASE = JSON.parse(JSON.stringify(estado.mesas));
+  var FECHADAS_BASE = JSON.parse(JSON.stringify(estado.fechadas));
+  var contagemNuvem = {};
+
   /* histórico de demonstração: qua a sáb fechados, domingo é o dia de hoje */
   var SEMANA = [
     {dia:"Qua", venda:8420,  atendimentos:46, itens:312},
@@ -654,6 +672,7 @@
     return nomes.length ? nomes.join(", ") : "Mesa toda";
   }
   function ultimoItem(m){
+    if (m.ultimoNome) return m.ultimoNome;
     var melhor = null;
     m.pessoas.forEach(function(p){
       Object.keys(p.itens).forEach(function(id){ melhor = porId[id].nome; });
@@ -931,12 +950,15 @@
     $("#btnNovaPessoa").addEventListener("click", function(){
       var nome = $("#nomeNovaPessoa").value.trim();
       if (!nome){ toast("Escreve o nome da pessoa primeiro."); return; }
-      var nova = pessoa(nome, {});
-      var idx = m.pessoas.findIndex(function(p){ return p.especial; });
-      if (idx >= 0) m.pessoas.splice(idx, 0, nova); else m.pessoas.push(nova);
-      estado.comandaVista = nova.id;
-      pintarTudo();
-      toast("Comanda de " + nome + " aberta na mesa " + pad2(m.numero) + ".");
+      var numero = m.numero, novoId = uid("pessoa");
+      gravarNuvem(function(dados){
+        var mesaNuvem = garantirMesaNuvem(dados, numero);
+        mesaNuvem.pessoas.push({ id:novoId, nome:nome });
+      }).then(function(){
+        estado.comandaVista = novoId;
+        pintarTudo();
+        toast("Comanda de " + nome + " aberta na mesa " + pad2(numero) + ".");
+      }).catch(erroNuvem);
     });
   }
   function abrirMesa(numero){
@@ -1021,14 +1043,28 @@
     });
     $("#btnConfirmarPedido").addEventListener("click", function(){
       if (!resumo.itens || !dono) return;
-      Object.keys(pedido.carrinho).forEach(function(id){
-        dono.itens[id] = (dono.itens[id] || 0) + pedido.carrinho[id];
-      });
-      m.ultimo = "21:14";
-      estado.comandaVista = dono.id;
-      fecharPedido();
-      pintarTudo();
-      toast("Pedido lançado na comanda de " + dono.nome + ", mesa " + pad2(m.numero) + ".");
+      var numero = m.numero;
+      var donoId = dono.especial ? "mesa-toda" : (dono.idNuvem || dono.id);
+      var donoNome = dono.nome, vistaId = dono.id;
+      var carrinho = JSON.parse(JSON.stringify(pedido.carrinho));
+      gravarNuvem(function(dados){
+        var mesaNuvem = garantirMesaNuvem(dados, numero);
+        if (donoId !== "mesa-toda" && !mesaNuvem.pessoas.some(function(p){ return p.id === donoId; })){
+          mesaNuvem.pessoas.push({ id:donoId, nome:donoNome });
+        }
+        Object.keys(carrinho).forEach(function(id){
+          mesaNuvem.pedidos.push({
+            id:uid("pedido"), pessoaId:donoId, itemId:id,
+            nomeItem:porId[id].nome, preco:porId[id].preco, qtd:carrinho[id],
+            obs:"", origem:"gerente", hora:new Date().toISOString()
+          });
+        });
+      }).then(function(){
+        estado.comandaVista = vistaId;
+        fecharPedido();
+        pintarTudo();
+        toast("Pedido lançado na comanda de " + donoNome + ", mesa " + pad2(numero) + ".");
+      }).catch(erroNuvem);
     });
   }
 
@@ -1067,18 +1103,27 @@
 
     $("#fecharContaX").addEventListener("click", fecharFechamento);
     $("#btnConfirmarFechar").addEventListener("click", function(){
-      estado.fechadas.unshift({
-        numero:m.numero, nome:nomesMesa(m), fechou:"21:14",
-        minutos:105, pagamento:estado.pagamento,
-        total:totalMesa(m), itens:itensMesa(m)
-      });
-      estado.mesas = estado.mesas.filter(function(x){ return x.numero !== m.numero; });
-      estado.mesaAberta = null;
-      fecharFechamento();
-      pintarTudo();
-      irPara("agora");
-      toast("Mesa " + pad2(m.numero) + " fechada em " + dinheiro(estado.fechadas[0].total) +
-            " no " + estado.pagamento + ". Mesa liberada.");
+      var numero = m.numero, total = totalMesa(m), metodo = estado.pagamento;
+      var nomes = m.pessoas.filter(function(p){ return !p.especial; })
+        .map(function(p){ return p.nome; });
+      gravarNuvem(function(dados){
+        var mesaNuvem = garantirMesaNuvem(dados, numero);
+        mesaNuvem.ativa = false;
+        mesaNuvem.chamada = null;
+        mesaNuvem.pessoas = [];
+        mesaNuvem.pedidos = [];
+        dados.fechadas.push({
+          mesa:pad2(numero), total:total, metodo:metodo,
+          hora:new Date().toISOString(), pessoas:nomes
+        });
+      }).then(function(){
+        estado.mesaAberta = null;
+        fecharFechamento();
+        pintarTudo();
+        irPara("agora");
+        toast("Mesa " + pad2(numero) + " fechada em " + dinheiro(total) +
+              " no " + metodo + ". Mesa liberada.");
+      }).catch(erroNuvem);
     });
   }
 
@@ -1132,7 +1177,13 @@
     var graficoHoras = graficoBarras(PESO_HORA.map(function(h){
       return { rot:h.hora, valor:Math.round(baseHora * h.peso / somaPesos) };
     }), -1, "grafico-horas");
-    var top = TOP_ITENS[estado.periodo];
+    var mapaTop = {};
+    TOP_ITENS[estado.periodo].forEach(function(item){ mapaTop[item[0]] = item[1]; });
+    Object.keys(contagemNuvem).forEach(function(nome){
+      mapaTop[nome] = (mapaTop[nome] || 0) + contagemNuvem[nome];
+    });
+    var top = Object.keys(mapaTop).map(function(nome){ return [nome, mapaTop[nome]]; })
+      .sort(function(a,b){ return b[1] - a[1]; }).slice(0, 5);
     var maxTop = top[0][1];
     var barPct = DIVISAO_BAR[estado.periodo];
 
@@ -1180,6 +1231,327 @@
       dinheiro(a.venda * (100 - barPct) / 100) + "</span></div></div>";
   }
 
+
+  /* ---------- nuvem ao vivo (Supabase) ----------
+     Uma linha só, id "noite", com o estado compartilhado entre o
+     cardápio NFC, o garçom e o gerente. Este aparelho lê a cada
+     2 segundos e grava lançar, atender, fechar e reiniciar. */
+  var SUPA_URL = "https://yzzlfvoxbtnziuexizar.supabase.co";
+  var SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl6emxmdm94YnRueml1ZXhpemFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MjgzNTksImV4cCI6MjExNDAwNDM1OX0.8z1Jv75SsFjeDEGznx6876scOZo2iInUE_wdWD3QyMA";
+  var VENDA_BASE = FECHADAS_BASE.reduce(function(s,f){ return s + f.total; }, 0);
+  var ultimoJsonNuvem = null;
+  var pedidosConhecidos = null;
+  var chamadasConhecidas = null;
+  var gravando = false;
+
+  function uid(prefixo){
+    return prefixo + "-" + Date.now().toString(36) + "-" +
+      Math.random().toString(36).slice(2, 9);
+  }
+  function fmtHora(valor){
+    if (!valor) return "";
+    var texto = String(valor);
+    if (/^\d{1,2}:\d{2}/.test(texto)) return texto.slice(0, 5);
+    var data = new Date(texto);
+    if (isNaN(data.getTime())) return texto.slice(0, 5);
+    return pad2(data.getHours()) + ":" + pad2(data.getMinutes());
+  }
+  function marcarConexao(vivo){
+    var selo = $("#statusVivo");
+    if (!selo) return;
+    selo.classList.toggle("sem-rede", !vivo);
+    $("#statusVivoTexto").textContent = vivo ? "Ao vivo" : "Sem conexão";
+  }
+  function erroNuvem(){
+    marcarConexao(false);
+    toast("Sem conexão com a nuvem agora. Tenta de novo em instantes.");
+  }
+  function cabecalhosNuvem(extra){
+    var h = { "apikey":SUPA_KEY, "Authorization":"Bearer " + SUPA_KEY };
+    if (extra) Object.keys(extra).forEach(function(k){ h[k] = extra[k]; });
+    return h;
+  }
+  function buscarNuvem(){
+    return fetch(SUPA_URL + "/rest/v1/estado?id=eq.noite&select=dados", {
+      headers:cabecalhosNuvem(), cache:"no-store"
+    }).then(function(resposta){
+      if (!resposta.ok) throw new Error("leitura " + resposta.status);
+      return resposta.json();
+    }).then(function(linhas){
+      marcarConexao(true);
+      return linhas.length ? normalizarDados(linhas[0].dados) : null;
+    });
+  }
+  function normalizarDados(dados){
+    dados = dados && typeof dados === "object" ? dados : {};
+    return {
+      versao:1,
+      mesas:dados.mesas && typeof dados.mesas === "object" ? dados.mesas : {},
+      fechadas:Array.isArray(dados.fechadas) ? dados.fechadas : [],
+      vendasHojeBase:typeof dados.vendasHojeBase === "number" ? dados.vendasHojeBase : VENDA_BASE
+    };
+  }
+  function garantirMesaNuvem(dados, numero){
+    var chave = pad2(numero);
+    if (!dados.mesas[chave] || typeof dados.mesas[chave] !== "object"){
+      dados.mesas[chave] = { ativa:true, pessoas:[], pedidos:[], chamada:null,
+                             abertaEm:new Date().toISOString() };
+    }
+    var mesaNuvem = dados.mesas[chave];
+    if (mesaNuvem.ativa === false){
+      /* Mesa reaberta depois de fechar: comanda nova, sem ressuscitar
+         os pedidos que já entraram no caixa. */
+      mesaNuvem.pessoas = [];
+      mesaNuvem.pedidos = [];
+      mesaNuvem.chamada = null;
+      mesaNuvem.abertaEm = new Date().toISOString();
+    }
+    mesaNuvem.ativa = true;
+    if (!Array.isArray(mesaNuvem.pessoas)) mesaNuvem.pessoas = [];
+    if (!Array.isArray(mesaNuvem.pedidos)) mesaNuvem.pedidos = [];
+    if (!("chamada" in mesaNuvem)) mesaNuvem.chamada = null;
+    if (!mesaNuvem.abertaEm) mesaNuvem.abertaEm = new Date().toISOString();
+    return mesaNuvem;
+  }
+  /* Lê o estado mais novo, aplica a mudança e grava a linha inteira,
+     para não apagar o que outro aparelho acabou de lançar. */
+  function gravarNuvem(mudar){
+    if (gravando) return Promise.reject(new Error("gravando"));
+    gravando = true;
+    return buscarNuvem().then(function(dados){
+      dados = dados || normalizarDados(null);
+      mudar(dados);
+      return fetch(SUPA_URL + "/rest/v1/estado?on_conflict=id", {
+        method:"POST",
+        headers:cabecalhosNuvem({
+          "Content-Type":"application/json",
+          "Prefer":"resolution=merge-duplicates,return=representation"
+        }),
+        body:JSON.stringify({ id:"noite", dados:dados })
+      }).then(function(resposta){
+        if (!resposta.ok) throw new Error("gravação " + resposta.status);
+        return resposta.json();
+      }).then(function(){
+        marcarConexao(true);
+        aplicarNuvem(dados, false);
+        ultimoJsonNuvem = JSON.stringify(dados);
+        return dados;
+      });
+    }).then(function(dados){
+      gravando = false;
+      return dados;
+    }, function(erro){
+      gravando = false;
+      throw erro;
+    });
+  }
+
+  /* Funde a nuvem sobre a noite fictícia: pessoa e pedido reais entram
+     na mesa certa, chamada real manda na mesa, mesa desativada sai do
+     salão e fechada real entra no caixa. */
+  function aplicarNuvem(dados, avisar){
+    dados = normalizarDados(dados);
+    var mesas = JSON.parse(JSON.stringify(MESAS_BASE));
+    var fechadas = JSON.parse(JSON.stringify(FECHADAS_BASE));
+    contagemNuvem = {};
+    var pedidosAgora = {};
+    var chamadasAgora = {};
+
+    var ultimaFechada = {};
+    dados.fechadas.forEach(function(f){
+      if (f && typeof f === "object" && parseInt(f.mesa, 10)){
+        var chaveF = pad2(parseInt(f.mesa, 10));
+        if (!ultimaFechada[chaveF] || String(f.hora || "") > ultimaFechada[chaveF]){
+          ultimaFechada[chaveF] = String(f.hora || "");
+        }
+      }
+    });
+    dados.fechadas.forEach(function(f){
+      if (!f || typeof f !== "object") return;
+      var numero = parseInt(f.mesa, 10);
+      if (!numero) return;
+      var nome = Array.isArray(f.pessoas) ? f.pessoas.join(", ")
+        : (typeof f.pessoas === "string" ? f.pessoas : "");
+      fechadas.push({
+        numero:numero, nome:nome || "Mesa " + pad2(numero),
+        fechou:fmtHora(f.hora) || "--:--",
+        minutos:typeof f.minutos === "number" ? f.minutos : 95,
+        pagamento:f.metodo || f.pagamento || "Pix",
+        total:typeof f.total === "number" ? f.total : 0,
+        itens:typeof f.itens === "number" ? f.itens : 0
+      });
+    });
+
+    Object.keys(dados.mesas).forEach(function(chave){
+      var bruto = dados.mesas[chave];
+      if (!bruto || typeof bruto !== "object") return;
+      var numero = parseInt(chave, 10);
+      if (!numero) return;
+      if (bruto.ativa === false){
+        mesas = mesas.filter(function(m){ return m.numero !== numero; });
+        return;
+      }
+      var pedidosBrutos = Array.isArray(bruto.pedidos) ? bruto.pedidos : [];
+      if (ultimaFechada[chave]){
+        /* Já fechou uma vez nesta noite: a comanda fictícia não volta.
+           Só vale o que foi pedido depois do fechamento. */
+        mesas = mesas.filter(function(m){ return m.numero !== numero; });
+        pedidosBrutos = pedidosBrutos.filter(function(pedido){
+          return pedido && String(pedido.hora || "") > ultimaFechada[chave];
+        });
+        if (!pedidosBrutos.length &&
+            String(bruto.abertaEm || "") <= ultimaFechada[chave]){
+          return;
+        }
+      }
+      var m = mesas.filter(function(x){ return x.numero === numero; })[0];
+      if (!m){
+        m = { numero:numero, desde:fmtHora(bruto.abertaEm) || fmtHora(new Date().toISOString()),
+              ultimo:"", pessoas:[], chamada:null };
+        mesas.push(m);
+      }
+      (Array.isArray(bruto.pessoas) ? bruto.pessoas : []).forEach(function(pn){
+        if (!pn || !pn.nome) return;
+        var existente = m.pessoas.filter(function(p){
+          return !p.especial && (p.id === pn.id || p.idNuvem === pn.id || p.nome === pn.nome);
+        })[0];
+        if (existente){ existente.idNuvem = pn.id; return; }
+        m.pessoas.push({ id:pn.id || uid("pessoa"), idNuvem:pn.id || null, nome:pn.nome,
+          especial:false, cor:CORES[m.pessoas.length % CORES.length], itens:{} });
+      });
+      var vistos = {};
+      pedidosBrutos.slice()
+        .sort(function(a,b){ return String(a.hora || "").localeCompare(String(b.hora || "")); })
+        .forEach(function(pedido){
+          if (!pedido || typeof pedido !== "object") return;
+          if (pedido.id && vistos[pedido.id]) return;
+          if (pedido.id) vistos[pedido.id] = true;
+          var itemId = pedido.itemId || pedido.nomeItem || "item";
+          if (!porId[itemId]){
+            porId[itemId] = { id:itemId, estacao:pedido.estacao || "bar",
+              nome:pedido.nomeItem || itemId,
+              preco:typeof pedido.preco === "number" ? pedido.preco : 0 };
+          }
+          var dono = null;
+          if (pedido.pessoaId === "mesa-toda"){
+            dono = m.pessoas.filter(function(p){ return p.especial; })[0];
+            if (!dono){
+              dono = { id:"mesa-toda", nome:"Mesa toda", especial:true,
+                       cor:"#7B3FA0", itens:{} };
+              m.pessoas.push(dono);
+            }
+          } else {
+            dono = m.pessoas.filter(function(p){
+              return p.id === pedido.pessoaId || p.idNuvem === pedido.pessoaId;
+            })[0];
+            if (!dono){
+              dono = { id:pedido.pessoaId || uid("pessoa"),
+                idNuvem:pedido.pessoaId || null,
+                nome:pedido.nomePessoa || "Cliente", especial:false,
+                cor:CORES[m.pessoas.length % CORES.length], itens:{} };
+              m.pessoas.push(dono);
+            }
+          }
+          var qtd = typeof pedido.qtd === "number" && pedido.qtd > 0 ? pedido.qtd : 1;
+          dono.itens[itemId] = (dono.itens[itemId] || 0) + qtd;
+          var nomeItem = pedido.nomeItem || porId[itemId].nome;
+          contagemNuvem[nomeItem] = (contagemNuvem[nomeItem] || 0) + qtd;
+          m.ultimo = fmtHora(pedido.hora) || m.ultimo;
+          m.ultimoNome = nomeItem;
+          if (pedido.id) pedidosAgora[pedido.id] = { mesa:numero, nome:nomeItem, qtd:qtd };
+        });
+      if (bruto.chamada && typeof bruto.chamada === "object"){
+        var motivo = bruto.chamada.motivo || bruto.chamada.tipo || "Chamou o garçom";
+        m.chamada = { tipo:motivo,
+          detalhe:bruto.chamada.detalhe || "Pediu pelo cardápio da mesa",
+          hora:fmtHora(bruto.chamada.hora) || "--:--" };
+        chamadasAgora[chave] = motivo;
+      } else {
+        m.chamada = null;
+      }
+    });
+
+    estado.mesas = mesas;
+    estado.fechadas = fechadas;
+
+    if (avisar && pedidosConhecidos){
+      var novos = Object.keys(pedidosAgora).filter(function(id){
+        return !pedidosConhecidos[id];
+      });
+      if (novos.length){
+        var primeiro = pedidosAgora[novos[0]];
+        toast("Pedido novo na mesa " + pad2(primeiro.mesa) + ": " +
+          primeiro.qtd + "x " + primeiro.nome + ".");
+      } else {
+        var novasChamadas = Object.keys(chamadasAgora).filter(function(chave){
+          return !chamadasConhecidas[chave];
+        });
+        if (novasChamadas.length){
+          toast("Mesa " + novasChamadas[0] + " chamou: " +
+            chamadasAgora[novasChamadas[0]].toLowerCase() + ".");
+        }
+      }
+    }
+    pedidosConhecidos = pedidosAgora;
+    chamadasConhecidas = chamadasAgora;
+  }
+
+  function folhaAberta(){
+    return $("#veuPedido").classList.contains("aberto") ||
+           $("#veuFechar").classList.contains("aberto");
+  }
+  function sincronizar(){
+    if (gravando) return;
+    buscarNuvem().then(function(dados){
+      var json = JSON.stringify(dados);
+      if (json === ultimoJsonNuvem) return;
+      var primeira = ultimoJsonNuvem === null;
+      ultimoJsonNuvem = json;
+      aplicarNuvem(dados || normalizarDados(null), !primeira);
+      /* Não repinta por cima de quem está lançando ou digitando. */
+      var digitando = document.activeElement &&
+        document.activeElement.id === "nomeNovaPessoa" &&
+        document.activeElement.value;
+      if (!folhaAberta() && !digitando) pintarTudo();
+    }).catch(function(){ marcarConexao(false); });
+  }
+  function iniciarNuvem(){
+    sincronizar();
+    setInterval(sincronizar, 2000);
+    document.addEventListener("visibilitychange", function(){
+      if (!document.hidden) sincronizar();
+    });
+    window.addEventListener("focus", sincronizar);
+    var btn = $("#btnReiniciar"), confirmando = false, timer = null;
+    btn.addEventListener("click", function(){
+      if (!confirmando){
+        confirmando = true;
+        btn.textContent = "Toque de novo para reiniciar";
+        btn.classList.add("confirmando");
+        timer = setTimeout(function(){
+          confirmando = false;
+          btn.textContent = "Reiniciar demonstração";
+          btn.classList.remove("confirmando");
+        }, 4000);
+        return;
+      }
+      clearTimeout(timer);
+      confirmando = false;
+      btn.textContent = "Reiniciar demonstração";
+      btn.classList.remove("confirmando");
+      gravarNuvem(function(dados){
+        dados.mesas = {};
+        dados.fechadas = [];
+        dados.vendasHojeBase = VENDA_BASE;
+      }).then(function(){
+        estado.mesaAberta = null;
+        pintarTudo();
+        irPara("agora");
+        toast("Demonstração reiniciada.");
+      }).catch(erroNuvem);
+    });
+  }
+
   /* ---------- pintar tudo e eventos ---------- */
   function pintarTudo(){
     pintarAgora();
@@ -1198,7 +1570,14 @@
     if (resolver){
       var n = Number(resolver.getAttribute("data-resolver"));
       var m = estado.mesas.filter(function(x){ return x.numero === n; })[0];
-      if (m){ m.chamada = null; pintarTudo(); toast("Mesa " + pad2(n) + " atendida."); }
+      if (m){
+        gravarNuvem(function(dados){
+          garantirMesaNuvem(dados, n).chamada = null;
+        }).then(function(){
+          pintarTudo();
+          toast("Mesa " + pad2(n) + " atendida.");
+        }).catch(erroNuvem);
+      }
       return;
     }
     var cartao = e.target.closest("[data-mesa]");
@@ -1244,6 +1623,7 @@
   $("#relogio").textContent = "Domingo · 21h14";
   $("#dataHoje").textContent = "Casa aberta até 22h";
   pintarTudo();
+  iniciarNuvem();
 })();
 </script>
 <script>
