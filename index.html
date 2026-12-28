@@ -555,7 +555,7 @@
   var porId = {};
   CARDAPIO.forEach(function(i){ porId[i.id] = i; });
   var CORES = ["#E94E9B","#2E5AAC","#2F7D4F","#D63A2F","#C97F16","#7B3FA0"];
-  var TOTAL_MESAS = 16;
+  var TOTAL_MESAS = 12; /* mesas 01 a 12, quatro praças de três */
 
   /* Dia 100% zerado para a demonstração ao vivo: nenhuma mesa ativa,
      nenhum pedido e nenhuma venda de hoje semeados. Tudo que aparecer
@@ -564,7 +564,7 @@
   var estado = {
     tela: "agora", filtro: "ativas", periodo: "dia",
     mesaAberta: null, comandaVista: "mesa-inteira",
-    pedido: null, pagamento: "Pix",
+    pedido: null, pagamento: "Pix", taxaServico: true,
     mesas: [],
     fechadas: []
   };
@@ -643,12 +643,21 @@
     var fechado = estado.fechadas.reduce(function(s,f){ return s + f.total; }, 0);
     var itensAbertos = estado.mesas.reduce(function(s,m){ return s + itensMesa(m); }, 0);
     var itensFechados = estado.fechadas.reduce(function(s,f){ return s + f.itens; }, 0);
-    var atendimentos = estado.mesas.length + estado.fechadas.length;
-    var minutos = estado.fechadas.length
-      ? Math.round(estado.fechadas.reduce(function(s,f){ return s + f.minutos; }, 0) / estado.fechadas.length)
+    /* Mesas atendidas hoje: só as que já fecharam. Mesa aberta ainda
+       está em atendimento, não entra na conta nem na rotatividade. */
+    var atendimentos = estado.fechadas.length;
+    var comMinutos = estado.fechadas.filter(function(f){ return f.minutos > 0; });
+    var minutos = comMinutos.length
+      ? Math.round(comMinutos.reduce(function(s,f){ return s + f.minutos; }, 0) / comMinutos.length)
       : 0;
+    /* Itens vendidos hoje: os das comandas abertas mais os das mesas
+       já fechadas, sem zerar quando a mesa fecha. */
+    var itensConhecidos = Object.keys(pedidosDiaConhecidos).reduce(function(s,id){
+      return s + pedidosDiaConhecidos[id].qtd;
+    }, 0);
     return { aberto:aberto, fechado:fechado, venda:aberto + fechado,
-             itens:itensAbertos + itensFechados, atendimentos:atendimentos, minutos:minutos };
+             itens:Math.max(itensAbertos + itensFechados, itensConhecidos),
+             atendimentos:atendimentos, minutos:minutos };
   }
   function semanaAtual(){
     var hoje = numerosHoje();
@@ -665,7 +674,7 @@
   function periodoDados(){
     var hoje = numerosHoje();
     if (estado.periodo === "dia"){
-      return { atual:{ venda:hoje.venda, atendimentos:hoje.atendimentos, itens:hoje.itens, minutos:hoje.minutos },
+      return { atual:{ venda:hoje.venda, vendaFechada:hoje.fechado, atendimentos:hoje.atendimentos, itens:hoje.itens, minutos:hoje.minutos },
                anterior:DOMINGO_PASSADO, rotAnterior:"mesmo dia da semana passada",
                diasAbertos:1 };
     }
@@ -690,7 +699,14 @@
     });
   }
   function dinheiro(v){
-    return "R$ " + Math.round(v).toLocaleString("pt-BR");
+    /* Centavos aparecem quando existem (taxa de serviço de 10%):
+       nada de arredondar R$ 118,80 para R$ 119 na soma do dia,
+       da semana ou do mês. */
+    var temCentavos = Math.abs(v - Math.round(v)) > 0.001;
+    return "R$ " + v.toLocaleString("pt-BR", {
+      minimumFractionDigits: temCentavos ? 2 : 0,
+      maximumFractionDigits: 2
+    });
   }
   function num2(v){ return v.toFixed(2).replace(".", ","); }
   function deltaHtml(atual, anterior){
@@ -734,7 +750,7 @@
       '" data-mesa="' + m.numero + '" aria-label="Abrir mesa ' + pad2(m.numero) + '">' +
       '<span class="linha1"><span class="num">' + pad2(m.numero) + "</span>" +
       '<span class="quem"><strong>' + esc(nomesMesa(m)) + "</strong>" +
-      "<span>desde " + m.desde + " · último pedido " + m.ultimo + "</span></span>" +
+      "<span>desde " + esc(m.desde) + " · último pedido " + esc(m.ultimo) + "</span></span>" +
       '<span class="total">' + dinheiro(totalMesa(m)) + "</span></span>" +
       '<span class="meta">' + chamada +
       '<span class="etiqueta azul">' + pessoas + (pessoas === 1 ? " comanda" : " comandas") + "</span>" +
@@ -748,7 +764,8 @@
   function linhaFechada(f){
     return '<div class="fechada"><span class="num">' + pad2(f.numero) + "</span>" +
       '<span class="info"><strong>' + esc(f.nome) + "</strong>" +
-      "<span>fechou " + f.fechou + " · ficou " + Math.floor(f.minutos/60) + "h" + pad2(f.minutos%60) +
+      "<span>fechou " + esc(f.fechou) +
+      (f.minutos > 0 ? " · ficou " + Math.floor(f.minutos/60) + "h" + pad2(f.minutos%60) : "") +
       " · " + f.itens + " itens · " + esc(f.pagamento) + "</span></span>" +
       '<span class="valor">' + dinheiro(f.total) + "</span></div>";
   }
@@ -758,18 +775,19 @@
     var hoje = numerosHoje();
     var chamando = estado.mesas.filter(function(m){ return m.chamada; });
     var livres = TOTAL_MESAS - estado.mesas.length;
-    var ticket = hoje.atendimentos ? hoje.venda / hoje.atendimentos : 0;
+    var ticket = hoje.atendimentos ? hoje.fechado / hoje.atendimentos : 0;
     $("#kpisAgora").innerHTML =
       kpi("rosa","Mesas ativas agora", estado.mesas.length + " de " + TOTAL_MESAS,
-          livres + (livres === 1 ? " mesa livre" : " mesas livres") + " · " + chamando.length + " chamando") +
+          Math.max(0, livres) + (livres === 1 ? " mesa livre" : " mesas livres") + " · " + chamando.length + " chamando") +
       kpi("","Vendas do dia", dinheiro(hoje.venda),
           dinheiro(hoje.fechado) + " já fechado · " + dinheiro(hoje.aberto) + " em aberto") +
       kpi("roxo","Ticket médio", dinheiro(ticket),
-          "por mesa atendida · " + hoje.atendimentos + " mesas hoje") +
+          "por mesa fechada · " + hoje.atendimentos + (hoje.atendimentos === 1 ? " mesa fechada hoje" : " mesas fechadas hoje")) +
       kpi("verde","Já fecharam", estado.fechadas.length + " mesas",
           estado.fechadas.length
-            ? "rotatividade " + num2(hoje.atendimentos / TOTAL_MESAS) + "x · permanência média " +
-              Math.floor(hoje.minutos/60) + "h" + pad2(hoje.minutos%60)
+            ? "rotatividade " + num2(hoje.atendimentos / TOTAL_MESAS) + "x" +
+              (hoje.minutos ? " · permanência média " +
+                Math.floor(hoje.minutos/60) + "h" + pad2(hoje.minutos%60) : "")
             : "nenhuma mesa fechou ainda hoje");
 
     var sino = $("#sinoChamadas");
@@ -778,7 +796,7 @@
 
     $("#listaChamadas").innerHTML = chamando.length ? chamando.map(function(m){
       return '<div class="chamada"><span class="mesa-num"><small>Mesa</small>' + pad2(m.numero) + "</span>" +
-        '<span class="texto"><strong>' + esc(m.chamada.tipo) + " · " + m.chamada.hora + "</strong>" +
+        '<span class="texto"><strong>' + esc(m.chamada.tipo) + " · " + esc(m.chamada.hora) + "</strong>" +
         "<span>" + esc(m.chamada.detalhe) + " · " + esc(nomesMesa(m)) + "</span></span>" +
         '<button type="button" class="btn-resolver" data-resolver="' + m.numero + '">Atendi</button></div>';
     }).join("") : '<p class="vazio">Nenhuma mesa chamando agora. Casa em paz.</p>';
@@ -867,10 +885,10 @@
     $("#conteudoDetalhe").innerHTML =
       '<div class="detalhe-topo"><span class="num">' + pad2(m.numero) + "</span>" +
       '<div class="info"><h1 class="titulo-secao azul">Mesa ' + pad2(m.numero) + "</h1>" +
-      '<p class="sub">' + esc(nomesMesa(m)) + " · desde " + m.desde +
-      " · último pedido " + m.ultimo + "</p>" +
+      '<p class="sub">' + esc(nomesMesa(m)) + " · desde " + esc(m.desde) +
+      " · último pedido " + esc(m.ultimo) + "</p>" +
       (m.chamada ? '<p style="margin-top:8px"><span class="etiqueta rosa">Chamou: ' +
-        esc(m.chamada.tipo.toLowerCase()) + " · " + m.chamada.hora + "</span> " +
+        esc(m.chamada.tipo.toLowerCase()) + " · " + esc(m.chamada.hora) + "</span> " +
         '<button type="button" class="btn-resolver" data-resolver="' + m.numero + '">Atendi</button></p>' : "") +
       "</div>" +
       '<div><p class="rotulo-campo" style="margin:0">Total da mesa</p>' +
@@ -880,7 +898,7 @@
 
       '<div class="abas-comanda" role="group" aria-label="Ver comanda">' +
       abas.map(function(a){
-        return '<button type="button" class="aba-comanda" data-comanda="' + a.id +
+        return '<button type="button" class="aba-comanda" data-comanda="' + esc(a.id) +
           '" aria-pressed="' + (vista === a.id) + '">' +
           '<span class="ponto" style="background:' + a.cor + '"></span>' + esc(a.nome) +
           '<span class="mini">' + dinheiro(a.total) + "</span></button>";
@@ -972,7 +990,7 @@
       '<p class="rotulo-campo">Na comanda de quem</p>' +
       '<div class="abas-comanda" style="margin-top:0">' +
       m.pessoas.map(function(p){
-        return '<button type="button" class="aba-comanda" data-dono="' + p.id +
+        return '<button type="button" class="aba-comanda" data-dono="' + esc(p.id) +
           '" aria-pressed="' + (pedido.pessoaId === p.id) + '">' +
           '<span class="ponto" style="background:' + p.cor + '"></span>' + esc(p.nome) + "</button>";
       }).join("") + "</div>" +
@@ -1040,16 +1058,20 @@
   /* ---------- fechar conta ---------- */
   function abrirFechamento(m){
     estado.pagamento = "Pix";
+    estado.taxaServico = true; /* mesmo padrão do garçom: com 10% */
     pintarFechamento(m);
     $("#veuFechar").classList.add("aberto");
   }
   function fecharFechamento(){ $("#veuFechar").classList.remove("aberto"); }
   function pintarFechamento(m){
     var porPessoa = m.pessoas.filter(function(p){ return totalPessoa(p) > 0; });
+    var subtotal = totalMesa(m);
+    var taxa = estado.taxaServico ? subtotal * 0.10 : 0;
+    var totalFechar = subtotal + taxa;
     $("#folhaFechar").innerHTML =
       '<div class="cabeca"><div class="titulo">' +
       '<h2 class="titulo-secao azul">Fechar a mesa ' + pad2(m.numero) + "</h2>" +
-      '<p class="sub">' + esc(nomesMesa(m)) + " · desde " + m.desde + " · " + itensMesa(m) + " itens</p></div>" +
+      '<p class="sub">' + esc(nomesMesa(m)) + " · desde " + esc(m.desde) + " · " + itensMesa(m) + " itens</p></div>" +
       '<button type="button" class="fechar-x" id="fecharContaX" aria-label="Fechar">×</button></div>' +
       '<div class="cartao" style="margin-top:14px">' +
       porPessoa.map(function(p){
@@ -1057,22 +1079,48 @@
           "<small>" + itensPessoa(p) + ' itens</small></span><span class="preco">' +
           dinheiro(totalPessoa(p)) + "</span></div>";
       }).join("") +
+      '<div class="linha-item"><span class="nome">Subtotal do consumo</span>' +
+      '<span class="preco">' + dinheiro(subtotal) + "</span></div>" +
+      '<div class="linha-item"><span class="nome">Taxa de serviço (10%)</span>' +
+      '<span class="preco">' + dinheiro(taxa) + "</span></div>" +
       '<div class="subtotal"><span>Total da mesa</span><span class="valor">' +
-      dinheiro(totalMesa(m)) + "</span></div></div>" +
+      dinheiro(totalFechar) + "</span></div></div>" +
+      '<p class="rotulo-campo">Taxa de serviço</p>' +
+      '<div class="opcoes-pagamento">' +
+      '<button type="button" class="opcao-pag" data-taxa="sim" aria-pressed="' + estado.taxaServico + '">Com 10%</button>' +
+      '<button type="button" class="opcao-pag" data-taxa="nao" aria-pressed="' + (!estado.taxaServico) + '">Sem taxa</button>' +
+      "</div>" +
       '<p class="rotulo-campo">Pagou como</p>' +
       '<div class="opcoes-pagamento">' +
       ["Pix","Cartão","Dinheiro","Dividido"].map(function(op){
         return '<button type="button" class="opcao-pag" data-pagamento="' + op +
           '" aria-pressed="' + (estado.pagamento === op) + '">' + op + "</button>";
       }).join("") + "</div>" +
-      '<div class="barra-confirmar"><div class="resumo">' + dinheiro(totalMesa(m)) +
+      '<div class="barra-confirmar"><div class="resumo">' + dinheiro(totalFechar) +
       "<small>mesa " + pad2(m.numero) + " · " + esc(estado.pagamento) + "</small></div>" +
       '<button type="button" class="btn-grande roxo" id="btnConfirmarFechar" style="padding:13px 22px">' +
       "Fechar e liberar a mesa</button></div>";
 
     $("#fecharContaX").addEventListener("click", fecharFechamento);
     $("#btnConfirmarFechar").addEventListener("click", function(){
-      var numero = m.numero, total = totalMesa(m), metodo = estado.pagamento;
+      var numero = m.numero, metodo = estado.pagamento;
+      /* Total com centavos, igual ao garçom: com ou sem os 10%. */
+      var total = Math.round(totalFechar * 100) / 100;
+      var itensFechar = itensMesa(m);
+      var detalhe = [];
+      m.pessoas.forEach(function(p){
+        Object.keys(p.itens).forEach(function(id){
+          detalhe.push({ nome:porId[id].nome, qtd:p.itens[id],
+                         preco:porId[id].preco, estacao:porId[id].estacao });
+        });
+      });
+      var desdePartes = String(m.desde || "").split(":");
+      var minutosFechar = 0;
+      if (desdePartes.length === 2){
+        var agoraMin = new Date().getHours() * 60 + new Date().getMinutes();
+        minutosFechar = agoraMin - (Number(desdePartes[0]) * 60 + Number(desdePartes[1]));
+        if (minutosFechar < 0) minutosFechar += 24 * 60;
+      }
       var nomes = m.pessoas.filter(function(p){ return !p.especial; })
         .map(function(p){ return p.nome; });
       gravarNuvem(function(dados){
@@ -1083,7 +1131,9 @@
         mesaNuvem.pedidos = [];
         dados.fechadas.push({
           mesa:pad2(numero), total:total, metodo:metodo,
-          hora:new Date().toISOString(), pessoas:nomes
+          hora:new Date().toISOString(), pessoas:nomes,
+          itens:itensFechar, minutos:minutosFechar,
+          taxaServico:estado.taxaServico, itensDetalhe:detalhe
         });
       }).then(function(){
         estado.mesaAberta = null;
@@ -1116,7 +1166,7 @@
     var dados = periodoDados();
     var a = dados.atual, ant = dados.anterior;
     var ehDia = estado.periodo === "dia";
-    var ticket = a.atendimentos ? a.venda / a.atendimentos : 0;
+    var ticket = a.atendimentos ? (ehDia ? (a.vendaFechada || 0) : a.venda) / a.atendimentos : 0;
     var ticketAnt = ant.atendimentos ? ant.venda / ant.atendimentos : 0;
     var rot = a.atendimentos / (TOTAL_MESAS * dados.diasAbertos);
     var rotAnt = ant.atendimentos / (TOTAL_MESAS * dados.diasAbertos);
@@ -1261,7 +1311,7 @@
     var texto = String(valor);
     if (/^\d{1,2}:\d{2}/.test(texto)) return texto.slice(0, 5);
     var data = new Date(texto);
-    if (isNaN(data.getTime())) return texto.slice(0, 5);
+    if (isNaN(data.getTime())) return "--:--"; /* valor da nuvem fora do formato nunca vai para a tela */
     return pad2(data.getHours()) + ":" + pad2(data.getMinutes());
   }
   function marcarConexao(vivo){
@@ -1375,7 +1425,31 @@
         }
       }
     });
-    dados.fechadas.forEach(function(f){
+    /* Fechada vinda do garçom pode não trazer a contagem de itens:
+       recupera dos pedidos que este painel viu naquela mesa antes do
+       fechamento, cada pedido casando com o primeiro fechamento da
+       mesa depois dele. Assim itens vendidos hoje não volta a zero
+       quando a mesa fecha. */
+    var itensPorFechada = {};
+    var pedidosUsados = {};
+    dados.fechadas.slice()
+      .sort(function(a,b){ return String((a && a.hora) || "").localeCompare(String((b && b.hora) || "")); })
+      .forEach(function(f){
+        if (!f || typeof f !== "object") return;
+        var numF = parseInt(f.mesa, 10);
+        if (!numF) return;
+        var soma = 0;
+        Object.keys(pedidosDiaConhecidos).forEach(function(id){
+          var conhecido = pedidosDiaConhecidos[id];
+          if (!pedidosUsados[id] && conhecido.mesa === numF &&
+              conhecido.hora <= String(f.hora || "")){
+            pedidosUsados[id] = true;
+            soma += conhecido.qtd;
+          }
+        });
+        itensPorFechada[dados.fechadas.indexOf(f)] = soma;
+      });
+    dados.fechadas.forEach(function(f, indiceFechada){
       if (!f || typeof f !== "object") return;
       var numero = parseInt(f.mesa, 10);
       if (!numero) return;
@@ -1389,10 +1463,10 @@
       fechadas.push({
         numero:numero, nome:nome || "Mesa " + pad2(numero),
         fechou:fmtHora(f.hora) || "--:--",
-        minutos:typeof f.minutos === "number" ? f.minutos : 95,
+        minutos:typeof f.minutos === "number" ? f.minutos : 0,
         pagamento:f.metodo || f.pagamento || "Pix",
         total:typeof f.total === "number" ? f.total : 0,
-        itens:typeof f.itens === "number" ? f.itens : 0
+        itens:typeof f.itens === "number" ? f.itens : (itensPorFechada[indiceFechada] || 0)
       });
     });
 
@@ -1477,7 +1551,8 @@
           }
           if (pedido.id){
             pedidosDiaConhecidos[pedido.id] = {
-              nome:nomeItem, qtd:qtd, preco:precoPedido,
+              nome:nomeItem, qtd:qtd, preco:precoPedido, mesa:numero,
+              hora:String(pedido.hora || ""),
               estacao:pedido.estacao || porId[itemId].estacao
             };
           }
@@ -1498,6 +1573,18 @@
 
     if (!fechadas.length && !Object.keys(pedidosAgora).length){
       pedidosDiaConhecidos = {};
+    } else {
+      /* Pedido cancelado no garçom some da nuvem: sai também da
+         contagem do dia, a menos que a mesa já tenha fechado com ele. */
+      Object.keys(pedidosDiaConhecidos).forEach(function(id){
+        if (pedidosAgora[id]) return;
+        var conhecido = pedidosDiaConhecidos[id];
+        var fechouComEle = dados.fechadas.some(function(f){
+          return f && parseInt(f.mesa, 10) === conhecido.mesa &&
+            conhecido.hora <= String(f.hora || "");
+        });
+        if (!fechouComEle) delete pedidosDiaConhecidos[id];
+      });
     }
     var valorBarDia = 0, valorCozinhaDia = 0;
     Object.keys(pedidosDiaConhecidos).forEach(function(id){
@@ -1506,6 +1593,21 @@
         (contagemNuvem[conhecido.nome] || 0) + conhecido.qtd;
       if (conhecido.estacao === "cozinha") valorCozinhaDia += conhecido.preco * conhecido.qtd;
       else valorBarDia += conhecido.preco * conhecido.qtd;
+    });
+    dados.fechadas.forEach(function(f){
+      if (!f || !Array.isArray(f.itensDetalhe)) return;
+      var numF = parseInt(f.mesa, 10);
+      var jaVisto = Object.keys(pedidosDiaConhecidos).some(function(id){
+        var conhecido = pedidosDiaConhecidos[id];
+        return conhecido.mesa === numF && conhecido.hora <= String(f.hora || "");
+      });
+      if (jaVisto) return;
+      f.itensDetalhe.forEach(function(d){
+        if (!d || !d.nome) return;
+        contagemNuvem[d.nome] = (contagemNuvem[d.nome] || 0) + (d.qtd || 0);
+        if (d.estacao === "cozinha") valorCozinhaDia += (d.preco || 0) * (d.qtd || 0);
+        else valorBarDia += (d.preco || 0) * (d.qtd || 0);
+      });
     });
     divisaoBarDia = (valorBarDia + valorCozinhaDia)
       ? Math.round(valorBarDia / (valorBarDia + valorCozinhaDia) * 100)
@@ -1645,6 +1747,13 @@
       if (q <= 0) delete estado.pedido.carrinho[idMenos];
       else estado.pedido.carrinho[idMenos] = q;
       pintarPedido(); return;
+    }
+    var taxaBtn = e.target.closest("[data-taxa]");
+    if (taxaBtn){
+      estado.taxaServico = taxaBtn.getAttribute("data-taxa") === "sim";
+      var mesaTaxa = mesaAtual();
+      if (mesaTaxa) pintarFechamento(mesaTaxa);
+      return;
     }
     var pag = e.target.closest("[data-pagamento]");
     if (pag){
